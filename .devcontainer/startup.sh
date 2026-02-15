@@ -1,48 +1,40 @@
-# Run an initial setup script for the MariaDB database
-# if [ -f .devcontainer/setup-postgresql.sql ]; then
-#   psql -h 127.0.0.1 -U postgres postgres < .devcontainer/setup-postgresql.sql
-# fi
-
-
 #!/bin/bash
+set -euo pipefail
 
-# Start PostgreSQL service
-service postgresql start
+DB_HOST="${POSTGRES_HOST:-127.0.0.1}"
+DB_PORT="${POSTGRES_PORT:-5432}"
+DB_USER="${POSTGRES_USER:-postgres}"
+DB_NAME="${POSTGRES_DB:-postgres}"
+DB_PASSWORD="${POSTGRES_PASSWORD:-postgres}"
+SETUP_SQL=".devcontainer/setup-postgresql.sql"
 
-# Wait for PostgreSQL to start (you might adjust the sleep time as necessary)
-sleep 5
+echo "Waiting for PostgreSQL at ${DB_HOST}:${DB_PORT}..."
 
-# Check if the SQL setup file exists and run it
-if [ -f .devcontainer/setup-postgresql.sql ]; then
-  sleep 20
-  echo "Executing PostgreSQL setup script..."
-  # Replace 'postgres' with your actual username and 'postgres' with your database name if needed
-  psql -h 127.0.0.1 -U postgres -d postgres -f .devcontainer/setup-postgresql.sql
+for i in $(seq 1 60); do
+  if pg_isready -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" >/dev/null 2>&1; then
+    echo "PostgreSQL is ready."
+    break
+  fi
 
-  if [ $? -eq 0 ]; then
-    echo "PostgreSQL setup script executed successfully."
-  else
-    echo "Error executing PostgreSQL setup script."
+  if [ "${i}" -eq 60 ]; then
+    echo "PostgreSQL did not become ready within 60 seconds."
     exit 1
   fi
+
+  sleep 1
+done
+
+if [ -f "${SETUP_SQL}" ]; then
+  echo "Executing PostgreSQL setup script..."
+  PGPASSWORD="${DB_PASSWORD}" psql \
+    -h "${DB_HOST}" \
+    -p "${DB_PORT}" \
+    -U "${DB_USER}" \
+    -d "${DB_NAME}" \
+    -f "${SETUP_SQL}"
+  echo "PostgreSQL setup script executed successfully."
 else
-  echo "SQL setup file not found."
+  echo "SQL setup file not found at ${SETUP_SQL}. Skipping setup."
 fi
-
-# Optionally, run your GeoJSON setup script
-#if [ -f .devcontainer/setup-geojson.py ]; then
-#  sleep 20
-#  echo "Loading GeoJSON data..."
-#  python3 .devcontainer/setup-geojson.py
-
-#  if [ $? -eq 0 ]; then
-#    echo "GeoJSON data loaded successfully."
-#  else
-#    echo "Error loading GeoJSON data."
-#    exit 1
-#  fi
-#else
-#  echo "GeoJSON setup script not found."
-#fi
 
 echo "Startup script completed."
